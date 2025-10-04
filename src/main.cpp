@@ -1,4 +1,3 @@
-segue o codigo:
 #include <Arduino.h>
 
 // NOTE: This sketch file is for use with Arduino Leonardo 
@@ -9,28 +8,41 @@ segue o codigo:
 #include <VL53L0X.h>
 #include <Keyboard.h>
 
+// TEMPO DE LEITURA DOS SENSOR
+bool measureTime = false;
+bool debugMode = false;
+
+
+
+
+
+// EXPANDIDO: Configuração para quantidade de sensores
+const uint8_t QT_SENSOR = 9;
+
+
+
+
+
+
 // Configurações do sistema
 const int MAX_DIST = 2000;        // Distância máxima do sensor (mm)
 const int TRIGGER_DIST = 1700;    // Distância para trigger (mm)
 const int READ_INTERVAL = 25;     // Intervalo de leitura (ms)
 const int DEBOUNCE_TIME = 50;     // Tempo de debounce (ms)
 
-// EXPANDIDO: Configuração para 6 sensores
-const uint8_t QT_SENSOR = 6;
 
 VL53L0X sensor[QT_SENSOR];
 int dist[QT_SENSOR];
-unsigned long lastTriggerTime[QT_SENSOR] = {0}; // Para debouncing
+unsigned long lastTriggerTime[] = {0,0,0,0,0,0,0,0,0,0,0,0}; // Para debouncing
 
 // Controle de estado para teclas pressionadas
-bool keyPressed[QT_SENSOR] = {false};
+bool keyPressed[] = {false,false,false,false,false,false,false,false,false,false,false,false};
 
 // EXPANDIDO: Mapeamento musical completo (6 notas)
-const char sensorKeys[QT_SENSOR] = {'a', 's', 'd', 'f', 'g', 'h'}; // Dó, Ré, Mi, Fá, Sol, Lá
+const char sensorKeys[] = {'a', 'w', 's', 'e', 'd', 'f', 't', 'g', 'y', 'h', 'u', 'j'}; // Dó, Ré, Mi, Fá, Sol, Lá, Si, Do, Re, Mi, Fa, Sol
 
 // EXPANDIDO: Pinos para 6 sensores (evitando pino 13)
-const uint8_t SELECT_PIN[QT_SENSOR] = {8, 9, 10, 11, 12, A0};
-
+const uint8_t SELECT_PIN[] = {4,5,6,7,8,9,10,11,12,13,A0,A1};
 const uint8_t ADDRESS0 = 1;
 
 // Function prototypes
@@ -41,14 +53,17 @@ void checkSensorTrigger(uint8_t i);
 void checkAllTriggers();
 void pressKey(uint8_t sensorIndex);
 void releaseKey(uint8_t sensorIndex);
+void debugSerial(String message);
+void debugSerial(int message);
+void debugSerial(const char* message);
 
 void setup() {
   // Inicializar comunicação serial para debug
   Serial.begin(9600);
   delay(1000); // Dar tempo para estabilizar
   
-  Serial.println("=== HARPA LASER V2.6 - ESCALA COMPLETA ===");
-  Serial.println("Iniciando sistema com 6 sensores...");
+  Serial.println("=== HARPA LASER V2.7a - rumo a 12 sensores - ESCALA COMPLETA ===");
+  Serial.println("Iniciando sistema com "+String(QT_SENSOR)+" sensores...");
   
   // Inicializar teclado
   Keyboard.begin();
@@ -58,17 +73,13 @@ void setup() {
   
   // Configurar sistema de sensores
   setup_dist();
+
+  delay(200);
+
+  while(!Serial);
   
-  Serial.println("Harpa Laser V2.6 - 6 Sensores Inicializados");
-  Serial.println("┌─────────────────────────────────────────┐");
-  Serial.println("│ MAPEAMENTO MUSICAL COMPLETO:            │");
-  Serial.println("│ Sensor 1 (Pino 8):  Tecla 'a' (Dó - C) │");
-  Serial.println("│ Sensor 2 (Pino 9):  Tecla 's' (Ré - D) │");
-  Serial.println("│ Sensor 3 (Pino 10): Tecla 'd' (Mi - E) │");
-  Serial.println("│ Sensor 4 (Pino 11): Tecla 'f' (Fá - F) │");
-  Serial.println("│ Sensor 5 (Pino 12): Tecla 'g' (Sol- G) │");
-  Serial.println("│ Sensor 6 (Pino A0): Tecla 'h' (Lá - A) │");
-  Serial.println("└─────────────────────────────────────────┘");
+  Serial.println("Harpa Laser V2.6 - "+String(QT_SENSOR)+" Sensores Inicializados");
+
   
   // Reset inicial de todos os estados
   for (uint8_t i = 0; i < QT_SENSOR; i++) {
@@ -79,7 +90,7 @@ void setup() {
   
   Serial.println("♪♫ Sistema musical completo inicializado! ♫♪");
   Serial.println("Acordes disponíveis: C major, F major, G major...");
-  delay(1000);
+  delay(2000);
 }
 
 void loop() {
@@ -91,15 +102,24 @@ void loop() {
 }
 
 void getAllSensors() {
+    // vamos medir o tempo de leitura dos sensores
+      unsigned long startTime = millis();
+
   for (uint8_t i = 0; i < QT_SENSOR; i++) {
     getSensor(i);
   }
+
+    if (measureTime) {
+      unsigned long endTime = millis();
+      Serial.print("Tempo de leitura dos sensores: ");
+      Serial.println(endTime - startTime);
+    }
 }
 
 void setup_dist() {
   Wire.begin();
   
-  Serial.println("Configurando 6 sensores I2C...");
+  Serial.println("Configurando "+String(QT_SENSOR)+" sensores I2C...");
 
   // Configurar pinos de seleção para 6 sensores
   for (uint8_t i = 0; i < QT_SENSOR; i++) {
@@ -108,7 +128,7 @@ void setup_dist() {
     Serial.print("Pino ");
     Serial.print(SELECT_PIN[i]);
     Serial.println(" configurado como OUTPUT");
-  }
+    }
 
   delay(500);
 
@@ -125,6 +145,13 @@ void setup_dist() {
     
     if (sensor[i].init(true)) {
       delay(100);
+
+      // free runn
+      sensor[i].startContinuous();
+      delay(100);
+      // sensor[i].stopContinuous();
+      // delay(100);
+
       sensor[i].setAddress(ADDRESS0 + i);
       sensor[i].setTimeout(500);
       
@@ -138,15 +165,16 @@ void setup_dist() {
     }
   }
   
-  Serial.println("Setup dos 6 sensores concluído!");
+  Serial.println("Setup dos "+String(QT_SENSOR)+" sensores concluído!");
 }
 
 void getSensor(uint8_t i) {
-  // vamos medir o tempo de leitura do sensor
-  unsigned long startTime = millis();
   int temp;
 
-  temp = sensor[i].readRangeSingleMillimeters();
+  // free running
+  temp = sensor[i].readRangeContinuousMillimeters();
+  // temp = sensor[i].readRangeSingleMillimeters();
+
   
   // Verificar timeout
   if (sensor[i].timeoutOccurred()) {
@@ -161,14 +189,6 @@ void getSensor(uint8_t i) {
 
   temp = min(temp, MAX_DIST);
   dist[i] = temp;
-
-  unsigned long endTime = millis();
-  Serial.print("Tempo de leitura do sensor ");
-  Serial.print(i + 1);
-  Serial.print(": ");
-  Serial.println(endTime - startTime);
-
-  delay(5); // realmente é necessário?
 }
 
 void checkSensorTrigger(uint8_t i) {
@@ -186,23 +206,23 @@ void checkSensorTrigger(uint8_t i) {
     keyPressed[i] = true;
     pressKey(i);
     lastTriggerTime[i] = currentTime;
-    Serial.print("♪ Sensor ");
-    Serial.print(i + 1);
-    Serial.print(" - Nota: ");
-    Serial.print(sensorKeys[i]);
-    Serial.print(" (");
-    Serial.print(dist[i]);
-    Serial.println("mm)");
+    debugSerial("♪ Sensor ");
+    debugSerial(i + 1);
+    debugSerial(" - Nota: ");
+    debugSerial(sensorKeys[i]);
+    debugSerial(" (");
+    debugSerial(dist[i]);
+    debugSerial("mm)");
   }
   // Se saiu do range e a tecla está pressionada
   else if (!currentlyInRange && keyPressed[i]) {
     keyPressed[i] = false;
     releaseKey(i);
     lastTriggerTime[i] = currentTime;
-    Serial.print("♫ Sensor ");
-    Serial.print(i + 1);
-    Serial.print(" - Nota liberada: ");
-    Serial.println(sensorKeys[i]);
+    debugSerial("♫ Sensor ");
+    debugSerial(i + 1);
+    debugSerial(" - Nota liberada: ");
+    debugSerial(sensorKeys[i]);
   }
 }
 
@@ -221,5 +241,23 @@ void pressKey(uint8_t sensorIndex) {
 void releaseKey(uint8_t sensorIndex) {
   if (sensorIndex < QT_SENSOR) {
     Keyboard.release(sensorKeys[sensorIndex]);
-  }
+  }
+}
+
+void debugSerial(String message) {
+  if (debugMode) {
+    Serial.println(message);
+  }
+}
+
+void debugSerial(int message) {
+  if (debugMode) {
+    Serial.println(message);
+  }
+}
+
+void debugSerial(const char* message) {
+  if (debugMode) {
+    Serial.println(message);
+  }
 }
