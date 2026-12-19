@@ -10,26 +10,35 @@
 
 // TEMPO DE LEITURA DOS SENSOR
 bool measureTime = false;
-bool debugMode = false;
-
-
-
-
-
-// EXPANDIDO: Configuração para quantidade de sensores
-const uint8_t QT_SENSOR = 9;
-
-
-
-
-
+bool debugMode = true;
+bool waitSerial = true;
 
 // Configurações do sistema
 const int MAX_DIST = 2000;        // Distância máxima do sensor (mm)
-const int TRIGGER_DIST = 1700;    // Distância para trigger (mm)
+const int MIN_DIST = 0; // Distância mínima do sensor (mm)
+const int TRIGGER_DIST = 600;   // Distância para trigger (mm)
 const int READ_INTERVAL = 25;     // Intervalo de leitura (ms)
 const int DEBOUNCE_TIME = 50;     // Tempo de debounce (ms)
 
+
+// EXPANDIDO: Configuração para quantidade de sensores
+const uint8_t QT_SENSOR = 12;
+
+//const char sensorKeys[] = {'a', 'w', 's', 'e', 'd', 'f', 't', 'g', 'y', 'h', 'u', 'j'}; // Dó, Ré, Mi, Fá, Sol, Lá, Si, Do, Re, Mi, Fa, Sol
+//const char sensorKeys[] = {'Z', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A'};
+
+// due to some bug we need to reverse the char array
+//const char sensorKeys[] = {'j', 'u', 'h', 'y', 'g', 't', 'f', 'd', 'e', 's', 'w', 'a'};
+
+// for another synth, using this mapping: zxcvbnm,.?asdfg
+//const char sensorKeys[] = {'z', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.', '?', 'a', 's'};
+
+// and if we need to reverse the array, we can do: sa/.,mnbvcxz
+const char sensorKeys[] = {'#', '?', '.', ',', 'm', 'n', 'b', 'v', 'c', 'x', 'z', '@'};
+
+
+//const uint8_t SELECT_PIN[] = {4,5,6,7,8,9,10,11,12,A0,A1,A2};
+const uint8_t SELECT_PIN[] = {A2, A1, A0,12,11,10,9,8,7,6,5,4};
 
 VL53L0X sensor[QT_SENSOR];
 int dist[QT_SENSOR];
@@ -38,11 +47,6 @@ unsigned long lastTriggerTime[] = {0,0,0,0,0,0,0,0,0,0,0,0}; // Para debouncing
 // Controle de estado para teclas pressionadas
 bool keyPressed[] = {false,false,false,false,false,false,false,false,false,false,false,false};
 
-// EXPANDIDO: Mapeamento musical completo (6 notas)
-const char sensorKeys[] = {'a', 'w', 's', 'e', 'd', 'f', 't', 'g', 'y', 'h', 'u', 'j'}; // Dó, Ré, Mi, Fá, Sol, Lá, Si, Do, Re, Mi, Fa, Sol
-
-// EXPANDIDO: Pinos para 6 sensores (evitando pino 13)
-const uint8_t SELECT_PIN[] = {4,5,6,7,8,9,10,11,12,13,A0,A1};
 const uint8_t ADDRESS0 = 1;
 
 // Function prototypes
@@ -53,14 +57,32 @@ void checkSensorTrigger(uint8_t i);
 void checkAllTriggers();
 void pressKey(uint8_t sensorIndex);
 void releaseKey(uint8_t sensorIndex);
-void debugSerial(String message);
-void debugSerial(int message);
-void debugSerial(const char* message);
+
+// Template function for debugSerial - mimics Serial.print behavior
+template<typename T>
+void debugSerial(T message) {
+  if (debugMode) {
+    Serial.print(message);
+  }
+}
+
+// Specialized template for Serial.print with format parameter
+template<typename T>
+void debugSerial(T message, int format) {
+  if (debugMode) {
+    Serial.print(message, format);
+  }
+}
 
 void setup() {
   // Inicializar comunicação serial para debug
   Serial.begin(9600);
-  delay(1000); // Dar tempo para estabilizar
+
+  // if(waitSerial) {
+  //   while(!Serial);
+  // }
+  
+  delay(2000); // Dar tempo para estabilizar
   
   Serial.println("=== HARPA LASER V2.7a - rumo a 12 sensores - ESCALA COMPLETA ===");
   Serial.println("Iniciando sistema com "+String(QT_SENSOR)+" sensores...");
@@ -76,10 +98,7 @@ void setup() {
 
   delay(200);
 
-  while(!Serial);
-  
-  Serial.println("Harpa Laser V2.6 - "+String(QT_SENSOR)+" Sensores Inicializados");
-
+ 
   
   // Reset inicial de todos os estados
   for (uint8_t i = 0; i < QT_SENSOR; i++) {
@@ -89,7 +108,6 @@ void setup() {
   }
   
   Serial.println("♪♫ Sistema musical completo inicializado! ♫♪");
-  Serial.println("Acordes disponíveis: C major, F major, G major...");
   delay(2000);
 }
 
@@ -106,6 +124,12 @@ void getAllSensors() {
       unsigned long startTime = millis();
 
   for (uint8_t i = 0; i < QT_SENSOR; i++) {
+    // debug: skip sensor 6
+    // if (i == 5) {
+
+    //   continue;
+    // }
+
     getSensor(i);
   }
 
@@ -121,8 +145,8 @@ void setup_dist() {
   
   Serial.println("Configurando "+String(QT_SENSOR)+" sensores I2C...");
 
-  // Configurar pinos de seleção para 6 sensores
-  for (uint8_t i = 0; i < QT_SENSOR; i++) {
+  // Configurar pinos de seleção para todos pinos SELECT_PIN
+  for (uint8_t i = 0; i < sizeof(SELECT_PIN); i++) {
     pinMode(SELECT_PIN[i], OUTPUT);
     digitalWrite(SELECT_PIN[i], LOW);
     Serial.print("Pino ");
@@ -175,6 +199,10 @@ void getSensor(uint8_t i) {
   temp = sensor[i].readRangeContinuousMillimeters();
   // temp = sensor[i].readRangeSingleMillimeters();
 
+  if (temp < MIN_DIST) {
+    temp = MAX_DIST;
+  }
+
   
   // Verificar timeout
   if (sensor[i].timeoutOccurred()) {
@@ -213,6 +241,8 @@ void checkSensorTrigger(uint8_t i) {
     debugSerial(" (");
     debugSerial(dist[i]);
     debugSerial("mm)");
+    debugSerial(" ");
+    debugSerial("\n");
   }
   // Se saiu do range e a tecla está pressionada
   else if (!currentlyInRange && keyPressed[i]) {
@@ -223,6 +253,10 @@ void checkSensorTrigger(uint8_t i) {
     debugSerial(i + 1);
     debugSerial(" - Nota liberada: ");
     debugSerial(sensorKeys[i]);
+    debugSerial(" ");
+    debugSerial(dist[i]);
+    debugSerial("mm)");
+    debugSerial("\n");
   }
 }
 
@@ -244,20 +278,4 @@ void releaseKey(uint8_t sensorIndex) {
   }
 }
 
-void debugSerial(String message) {
-  if (debugMode) {
-    Serial.println(message);
-  }
-}
-
-void debugSerial(int message) {
-  if (debugMode) {
-    Serial.println(message);
-  }
-}
-
-void debugSerial(const char* message) {
-  if (debugMode) {
-    Serial.println(message);
-  }
-}
+// Template implementations are defined above in the prototypes section
